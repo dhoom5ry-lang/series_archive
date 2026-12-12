@@ -317,6 +317,7 @@ const prog=id=>{const p=S.me.progress?.[id]||lsg('p:'+id,null);return Array.isAr
 const likesOf=id=>S.likes.filter(l=>l.ep===id).length;
 const myLike=id=>!!S.uid&&S.likes.some(l=>l.ep===id&&l.user_id===S.uid);
 
+async function ensureSeason(F){const v=String(F.seasonId||'');if(!v.startsWith('new:'))return S.seasons.find(x=>x.id===F.seasonId);const sid=v.slice(4),ex=S.seasons.find(x=>x.seriesId===sid);if(ex){F.seasonId=ex.id;return ex}const id=uid(),o={seriesId:sid,number:1,title:'الموسم 1',order:0};await put('seasons',id,o);let se=S.seasons.find(x=>x.id===id);if(!se){se={id,...o};S.seasons.push(se)}F.seasonId=id;return se}
 async function put(c,id,d){const o={...d};delete o.id;await db.doc(c+'/'+id).set(o)}
 async function del(c,id){await db.doc(c+'/'+id).delete()}
 async function addLog(text){try{const items=[{text,at:Date.now()},...S.log].slice(0,20);S.log=items;await db.doc('settings/log').set({items})}catch(e){console.warn(e)}}
@@ -655,12 +656,12 @@ function aEpisodes(){const sid=S.aSer&&S.series.find(x=>x.id===S.aSer)?S.aSer:S.
 function aEpForm(id){
   const ex=id&&S.episodes.find(x=>x.id===id);if(id&&!ex)return '<div class="empty glass">الحلقة غير موجودة.</div>';
   if(!FORMS.F||FORMS.F._k!==location.hash){
-    const seasonId=S.newIn||S.seasons.filter(x=>x.seriesId===S.aSer).sort(byOrder)[0]?.id||S.seasons[0]?.id||'';S.newIn=null;
+    const seasonId=S.newIn||S.seasons.filter(x=>x.seriesId===S.aSer).sort(byOrder)[0]?.id||(S.aSer?'new:'+S.aSer:'')||S.seasons[0]?.id||'';S.newIn=null;
     FORMS.F=ex?JSON.parse(JSON.stringify(ex)):{id:uid(),_new:1,title:'',number:S.episodes.filter(e=>e.seasonId===seasonId).length+1,seasonId,status:'draft',sources:[],backups:[],audio:[],subs:[],scenes:[],bts:[],createdAt:Date.now()};
-    if(!FORMS.F.seasonId&&S.seasons[0])FORMS.F.seasonId=S.seasons.slice().sort(byOrder)[0].id;FORMS.F._k=location.hash;FORMS.F._cast=S.cast.filter(c=>(c.episodeIds||[]).includes(FORMS.F.id)).map(c=>c.id);
+    if(!FORMS.F.seasonId&&S.seasons[0])FORMS.F.seasonId=S.seasons.slice().sort(byOrder)[0].id;if(!FORMS.F.seasonId&&S.series[0])FORMS.F.seasonId='new:'+S.series.slice().sort(byOrder)[0].id;FORMS.F._k=location.hash;FORMS.F._cast=S.cast.filter(c=>(c.episodeIds||[]).includes(FORMS.F.id)).map(c=>c.id);
   }
   const F=FORMS.F;setTitle(ex?'تعديل: '+ex.title:'حلقة جديدة');
-  const sOpts=S.series.slice().sort(byOrder).map(s=>`<optgroup label="${esc(s.title)}">${S.seasons.filter(x=>x.seriesId===s.id).sort(byOrder).map(x=>`<option value="${esc(x.id)}" ${x.id===F.seasonId?'selected':''}>${esc(x.title||'الموسم '+x.number)}</option>`).join('')}</optgroup>`).join('');
+  const sOpts=S.series.slice().sort(byOrder).map(s=>`<optgroup label="${esc(s.title)}">${S.seasons.filter(x=>x.seriesId===s.id).sort(byOrder).map(x=>`<option value="${esc(x.id)}" ${x.id===F.seasonId?'selected':''}>${esc(x.title||'الموسم '+x.number)}</option>`).join('')||`<option value="new:${esc(s.id)}" ${F.seasonId==='new:'+s.id?'selected':''}>الموسم 1</option>`}</optgroup>`).join('');
   return `<div class="ah"><h1>${ex?'تعديل الحلقة':'حلقة جديدة'}</h1><div class="sp">${ex?`<a class="btn sm" href="#admin-design-${esc(F.id)}">${ic('brush')} تصميم الصفحة</a><a class="btn sm" href="#e-${esc(F.id)}">${ic('eye')} عرض</a>`:''}</div></div><div class="errs" id="ferr"></div>
   <div data-scope="F">
   <div class="card glass"><h3>المعلومات الأساسية</h3><div class="fg">${tf('عنوان الحلقة','title',F.title,{req:1})}${tf('العنوان بالإنجليزية','titleEn',F.titleEn,{dir:'ltr'})}${tf('رقم الحلقة','number',F.number,{num:1,req:1})}<label class="fd"><span>الموسم *</span><select data-f="seasonId">${sOpts||'<option value="">أضف موسماً أولاً</option>'}</select></label>${tf('المدة (بالدقائق)','duration',F.duration,{num:1})}${tf('موعد النشر','publishAt',F.publishAt,{type:'datetime-local'})}<div class="fd">${sw('إخفاء الحلقة مؤقتاً','hidden',F.hidden)}</div></div></div>
@@ -739,7 +740,7 @@ function upload(file){return new Promise(async(ok,no)=>{if(!S.admin)return no(ne
 function srt2vtt(s){s=s.replace(/^\uFEFF/,'').replace(/\r/g,'');if(/^WEBVTT/.test(s))return s;return 'WEBVTT\n\n'+s.replace(/^\d+\n(?=\d\d:)/gm,'').replace(/(\d\d:\d\d:\d\d),(\d{3})/g,'$1.$2')}
 function refreshPreview(scope,path){const o=FORMS[scope],v=getP(o,path);$$(`[data-scope="${scope}"] [data-prev="${path}"],.mbox [data-prev="${path}"]`).forEach(el=>el.innerHTML=pic(v,'',''));$$(`[data-scope="${scope}"] [data-f="${path}"]`).forEach(el=>el.value=v||'');if(scope==='D')drawMini()}
 
-function validateEp(F){const er=[];if(!String(F.title||'').trim())er.push('عنوان الحلقة مطلوب');if(!Number.isInteger(+F.number)||+F.number<1)er.push('رقم الحلقة يجب أن يكون رقماً صحيحاً أكبر من صفر');if(!S.seasons.find(x=>x.id===F.seasonId))er.push('اختر الموسم التابع له');if(F.duration!=null&&F.duration!==''&&!(+F.duration>=0))er.push('المدة يجب أن تكون رقماً');
+function validateEp(F){const er=[];if(!String(F.title||'').trim())er.push('عنوان الحلقة مطلوب');if(!Number.isInteger(+F.number)||+F.number<1)er.push('رقم الحلقة يجب أن يكون رقماً صحيحاً أكبر من صفر');if(!S.seasons.find(x=>x.id===F.seasonId)&&!(String(F.seasonId||'').startsWith('new:')&&S.series.find(x=>'new:'+x.id===F.seasonId)))er.push('اختر الموسم التابع له');if(F.duration!=null&&F.duration!==''&&!(+F.duration>=0))er.push('المدة يجب أن تكون رقماً');
   (F.sources||[]).forEach((s,i)=>{if(!url(s.url))er.push(`رابط الجودة رقم ${i+1} غير صالح — ارفع الملف أو استخدم رابطاً يبدأ بـ https://`)});
   (F.backups||[]).forEach((s,i)=>{if(!url(s))er.push(`الرابط الاحتياطي رقم ${i+1} غير صالح`)});(F.audio||[]).forEach((s,i)=>{if(!url(s.url))er.push(`رابط المسار الصوتي ${i+1} غير صالح`)});
   (F.scenes||[]).forEach((s,i)=>{const tt=s.tt!=null?parseT(s.tt):s.t;if(!(tt>=0))er.push(`توقيت المشهد ${i+1} غير صحيح (مثال: 12:30)`);if(!String(s.title||'').trim())er.push(`وصف المشهد ${i+1} مطلوب`)});
@@ -769,7 +770,7 @@ Object.assign(A,{
   addRow(b){const F=FORMS.F,l=b.dataset.l;F[l]??=[];F[l].push({sources:{q:'1080p',url:''},backups:'',audio:{label:'',url:''},subs:{label:'العربية',lang:'ar',vtt:''},scenes:{tt:'',title:''},bts:{img:'',text:''}}[l]);drawRows(l)},
   rmRow(b){FORMS.F[b.dataset.l].splice(+b.dataset.i,1);drawRows(b.dataset.l)},
   clr(b){const sc=b.closest('[data-scope]')?.dataset.scope||($('.mbox [data-scope]')?.dataset.scope);if(!sc)return;setP(FORMS[sc],b.dataset.path,'');refreshPreview(sc,b.dataset.path);b.remove()},
-  saveE(b){const F=FORMS.F;F.status=b.dataset.st;const er=validateEp(F);showErr($('#ferr'),er);if(er.length)return;busy(b,async()=>{const se=S.seasons.find(x=>x.id===F.seasonId);const o=clean(F);o.seriesId=se.seriesId;o.number=+o.number;o.duration=o.duration===''||o.duration==null?null:+o.duration;o.scenes=(o.scenes||[]).map(s=>({t:s.tt!=null?parseT(s.tt):s.t,title:s.title.trim()}));o.updatedAt=Date.now();if(F._new||o.order==null)o.order=S.episodes.filter(e=>e.seasonId===o.seasonId&&e.id!==o.id).length;
+  saveE(b){const F=FORMS.F;F.status=b.dataset.st;const er=validateEp(F);showErr($('#ferr'),er);if(er.length)return;busy(b,async()=>{const se=await ensureSeason(F);const o=clean(F);o.seriesId=se.seriesId;o.number=+o.number;o.duration=o.duration===''||o.duration==null?null:+o.duration;o.scenes=(o.scenes||[]).map(s=>({t:s.tt!=null?parseT(s.tt):s.t,title:s.title.trim()}));o.updatedAt=Date.now();if(F._new||o.order==null)o.order=S.episodes.filter(e=>e.seasonId===o.seasonId&&e.id!==o.id).length;
     await put('episodes',o.id,o);
     for(const c of S.cast){const has=(c.episodeIds||[]).includes(o.id),want=F._cast.includes(c.id);if(has!==want)await put('cast',c.id,{...c,episodeIds:want?[...(c.episodeIds||[]),o.id]:c.episodeIds.filter(x=>x!==o.id)})}
     addLog((o.status==='published'?'نشر الحلقة: ':'حفظ مسودة: ')+o.title);FORMS.F=null;toast(o.status==='published'?(live(o)?'تم نشر الحلقة':'تمت جدولة الحلقة'):'تم الحفظ كمسودة');location.hash='admin-episodes'})},
@@ -808,7 +809,7 @@ document.addEventListener('change',async e=>{const el=e.target;if(el.type!=='fil
   const work=async()=>{
     if(el.dataset.up){const u=await upload(files[0]);setP(FORMS[sc],el.dataset.up,u);refreshPreview(sc,el.dataset.up);toast('تم رفع الملف')}
     else if(el.dataset.sub!=null){const txt=await files[0].text();if(!/-->/.test(txt))throw new Error('ملف الترجمة غير صالح');const s=FORMS.F.subs[+el.dataset.sub];s.vtt=srt2vtt(txt);if(s.vtt.length>800000)throw new Error('ملف الترجمة كبير جداً');drawRows('subs');toast('تم تحميل الترجمة')}
-    else if(el.dataset.photos){const isEp=el.dataset.photos==='ep',F=FORMS.F,se=isEp&&S.seasons.find(x=>x.id===F.seasonId);if(isEp&&!se)throw new Error('اختر الموسم أولاً');const sid=isEp?se.seriesId:S.aSer,eid=isEp?F.id:(S.aEp||''),album=isEp?'':($('#albIn')?.value.trim()||'');let base=S.photos.filter(p=>p.seriesId===sid&&(p.episodeId||'')===eid).length,n=0;
+    else if(el.dataset.photos){const isEp=el.dataset.photos==='ep',F=FORMS.F,se=isEp&&await ensureSeason(F);if(isEp&&!se)throw new Error('اختر الموسم أولاً');const sid=isEp?se.seriesId:S.aSer,eid=isEp?F.id:(S.aEp||''),album=isEp?'':($('#albIn')?.value.trim()||'');let base=S.photos.filter(p=>p.seriesId===sid&&(p.episodeId||'')===eid).length,n=0;
       for(const f_ of files){toast(`جارٍ رفع ${++n} من ${files.length}…`,1500);const u=await upload(f_),id=uid(),doc={url:u,seriesId:sid,episodeId:eid,album,caption:'',order:base++};await put('photos',id,doc);S.photos.push({id,...doc})}
       addLog(`رفع ${files.length} صورة`);toast('تم رفع الصور');if(isEp)drawEpPhotos();else render(true)}
     else if(el.dataset.vid){const f0=files[0];if(f0.size>50*1024*1024)throw new Error('حجم الحلقة '+Math.round(f0.size/1048576)+' ميغابايت، والحد في الخطة المجانية 50 ميغابايت — صغّر حجمها أو استخدم رابطاً');const u=await upload(f0),F=FORMS.F;F.sources??=[];const r=F.sources.find(x=>!x.url);if(r)r.url=u;else F.sources.push({q:'1080p',url:u});drawRows('sources');toast('تم رفع الحلقة — اختر الجودة ثم احفظ')}
